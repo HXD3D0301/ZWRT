@@ -1,0 +1,176 @@
+name: Build ZWRT
+run-name: Build ZWRT ${{ inputs.device }} ${{ inputs.tag }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      device:
+        description: Target profile
+        required: true
+        type: choice
+        default: zte_f7005mv3
+        options:
+          - zte_f7005mv3
+          - zte_f7015tv3
+          - zte_f7015uv3b
+          - zte_f7615uv3b
+          - zte_g7615
+          - zte_g7615av5
+          - zte_g7615v2
+          - zte_g7715v5
+          - zte_zxslc-sr1010
+          - zte_zxslc-sr1010-max
+          - star_sg350h
+          - cmdc_hx5-9salite
+          - skyworth_sk-d840n
+          - skyworth_sk-d849n-cu
+      tag:
+        description: Release tag (empty = artifact only)
+        required: false
+        type: string
+      prerelease:
+        description: Mark as prerelease
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+env:
+  CCACHE_COMPILERCHECK: '%compiler% -dumpmachine; %compiler% -dumpversion'
+  CCACHE_MAXSIZE: 5G
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+
+concurrency:
+  group: zwrt-${{ inputs.device }}-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build ${{ inputs.device }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free build space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache
+          sudo docker image prune --all --force 2>/dev/null || true
+          sudo apt-get clean
+
+      - name: Install build dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          # The runner image ships packages.microsoft.com; it intermittently
+          # answers 403 and makes apt-get update fail with exit 100.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list \
+                     /etc/apt/sources.list.d/azure-cli.list \
+                     /etc/apt/sources.list.d/*microsoft* 2>/dev/null || true
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            asciidoc autoconf automake autopoint binutils bison build-essential \
+            bzip2 ccache clang cmake cpio curl device-tree-compiler dwarves flex gawk \
+            gettext git g++-multilib gcc-multilib gperf help2man intltool \
+            libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev \
+            libmpfr-dev libncurses-dev libpython3-dev libreadline-dev libssl-dev \
+            libtool libyaml-dev lld llvm ninja-build p7zip-full pahole patch pkgconf \
+            python3 python3-docutils python3-pip python3-ply python3-pyelftools \
+            qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo \
+            uglifyjs unzip wget xmlto xxd zlib1g-dev zstd
+
+      - name: Cache downloads
+        uses: actions/cache@v4
+        with:
+          path: dl
+          key: zwrt-dl-${{ inputs.device }}-${{ hashFiles('feeds.conf.default') }}
+          restore-keys: |
+            zwrt-dl-${{ inputs.device }}-
+            zwrt-dl-
+
+      - name: Restore compiler cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .ccache
+          key: zwrt-ccache-${{ inputs.device }}-${{ hashFiles('feeds.conf.default') }}-${{ github.run_number }}
+          restore-keys: |
+            zwrt-ccache-${{ inputs.device }}-${{ hashFiles('feeds.conf.default') }}-
+            zwrt-ccache-${{ inputs.device }}-
+
+      - name: Install feeds
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Configure ${{ inputs.device }}
+        run: |
+          {
+            echo "CONFIG_TARGET_zte=y"
+            echo "CONFIG_TARGET_zte_zx279133=y"
+            echo "CONFIG_TARGET_DEVICE_zte_zx279133_DEVICE_${{ inputs.device }}=y"
+            echo "CONFIG_DEVEL=y"
+            echo "CONFIG_CCACHE=y"
+          } > .config
+          make defconfig
+          grep -qE "^CONFIG_TARGET_DEVICE_zte_zx279133_DEVICE_${{ inputs.device }}=y$" .config \
+            || { echo "device symbol not selected" >&2; grep -E '^CONFIG_TARGET_DEVICE' .config | head; exit 1; }
+          grep -E '^CONFIG_TARGET_(DEVICE|PROFILE|MULTI)' .config | head -5
+
+      - name: Download sources
+        run: make download -j"$(nproc)" || make download -j1 V=s
+
+      - name: Build ${{ inputs.device }}
+        run: |
+          [ -x staging_dir/host/bin/ccache ] && staging_dir/host/bin/ccache -z || true
+          make -j"$(nproc)" || make -j1 V=s
+
+      - name: Save compiler cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .ccache
+          key: zwrt-ccache-${{ inputs.device }}-${{ hashFiles('feeds.conf.default') }}-${{ github.run_number }}
+
+      - name: Show compiler cache statistics
+        if: always()
+        run: |
+          [ -x staging_dir/host/bin/ccache ] && staging_dir/host/bin/ccache -s || true
+
+      - name: Collect firmware
+        run: |
+          out=release/${{ inputs.device }}
+          mkdir -p "$out"
+          src=bin/targets/zte/zx279133
+          find "$src" -maxdepth 1 -type f \
+            \( -name '*sysupgrade*' -o -name '*initramfs*' -o -name '*.manifest' \
+               -o -name 'profiles.json' -o -name 'sha256sums' \) \
+            -exec cp -v {} "$out/" \;
+          ( cd "$out" && sha256sum * > SHA256SUMS.txt )
+          ls -lh "$out"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: zwrt-${{ inputs.device }}
+          path: release/${{ inputs.device }}/*
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish release
+        if: inputs.tag != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag }}
+          name: ZWRT ${{ inputs.device }} ${{ inputs.tag }}
+          prerelease: ${{ inputs.prerelease }}
+          files: release/${{ inputs.device }}/*
+          body: |
+            ZWRT firmware build for `${{ inputs.device }}`.
+
+            - commit: ${{ github.sha }}
+            - workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+            Flash instructions: see `docs/` in the repository. Back up the
+            vendor read-only/calibration partitions before flashing.
