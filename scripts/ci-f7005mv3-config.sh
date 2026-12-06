@@ -8,7 +8,7 @@ DEVICE=zte_f7005mv3
 cat > .config <<CONF
 CONFIG_TARGET_zte=y
 CONFIG_TARGET_zte_zx279133=y
-CONFIG_TARGET_DEVICE_zte_zx279133_DEVICE_${DEVICE}=y
+CONFIG_TARGET_zte_zx279133_DEVICE_${DEVICE}=y
 CONFIG_DEVEL=y
 CONFIG_CCACHE=y
 
@@ -42,9 +42,9 @@ CONF
 
 make defconfig
 
-grep -q "^CONFIG_TARGET_DEVICE_zte_zx279133_DEVICE_${DEVICE}=y$" .config || {
+grep -q "^CONFIG_TARGET_zte_zx279133_DEVICE_${DEVICE}=y$" .config || {
 	echo "ERROR: device symbol not selected" >&2
-	grep -E '^CONFIG_TARGET_DEVICE' .config | head
+	grep -E '^CONFIG_TARGET_zte_zx279133_DEVICE_' .config | head
 	exit 1
 }
 
