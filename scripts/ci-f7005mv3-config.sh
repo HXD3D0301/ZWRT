@@ -12,6 +12,19 @@ CONFIG_TARGET_zte_zx279133_DEVICE_${DEVICE}=y
 CONFIG_DEVEL=y
 CONFIG_CCACHE=y
 
+# eBPF packages (dae, mcfast) need BTF + BPF events in the kernel
+CONFIG_KERNEL_DEBUG_INFO=y
+CONFIG_KERNEL_DEBUG_INFO_BTF=y
+CONFIG_KERNEL_DEBUG_INFO_BTF_MODULES=y
+CONFIG_KERNEL_MODULE_ALLOW_BTF_MISMATCH=y
+CONFIG_KERNEL_BPF_EVENTS=y
+CONFIG_KERNEL_KPROBES=y
+
+# explicit deps of dae so a missing symbol is visible
+CONFIG_PACKAGE_kmod-sched-bpf=y
+CONFIG_PACKAGE_kmod-xdp-sockets-diag=y
+CONFIG_PACKAGE_kmod-veth=y
+
 # --- generic tools from the 040gmd build ---
 CONFIG_PACKAGE_smartdns=y
 CONFIG_PACKAGE_luci-app-smartdns=y
@@ -47,6 +60,9 @@ grep -q "^CONFIG_TARGET_zte_zx279133_DEVICE_${DEVICE}=y$" .config || {
 	grep -E '^CONFIG_TARGET_zte_zx279133_DEVICE_' .config | head
 	exit 1
 }
+
+echo "== kernel bpf =="
+grep -E '^CONFIG_KERNEL_(DEBUG_INFO_BTF|BPF_EVENTS|KPROBES)=' .config || true
 
 missing=
 for p in luci-app-prism luci-app-flowproxy dae mcfast luci-app-fwupdate fwupdate \
