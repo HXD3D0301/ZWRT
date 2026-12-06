@@ -86,49 +86,7 @@ jobs:
           ./scripts/feeds install -a
 
       - name: Configure F7005MV3
-        run: |
-          {
-            echo "CONFIG_TARGET_zte=y"
-            echo "CONFIG_TARGET_zte_zx279133=y"
-            echo "CONFIG_TARGET_DEVICE_zte_zx279133_DEVICE_${ZWRT_DEVICE}=y"
-            echo "CONFIG_DEVEL=y"
-            echo "CONFIG_CCACHE=y"
-            cat <<'PKGS'
-CONFIG_PACKAGE_luci-app-prism=y
-CONFIG_PACKAGE_luci-app-flowproxy=y
-CONFIG_PACKAGE_dae=y
-CONFIG_PACKAGE_mcfast=y
-CONFIG_PACKAGE_luci-app-fwupdate=y
-CONFIG_PACKAGE_fwupdate=y
-CONFIG_PACKAGE_smartdns=y
-CONFIG_PACKAGE_luci-app-smartdns=y
-CONFIG_PACKAGE_luci-i18n-smartdns-zh-cn=y
-CONFIG_PACKAGE_lldpd=y
-CONFIG_PACKAGE_ttyd=y
-CONFIG_PACKAGE_vim=y
-CONFIG_PACKAGE_tcpdump=y
-CONFIG_PACKAGE_tc-full=y
-CONFIG_PACKAGE_ip-full=y
-CONFIG_PACKAGE_curl=y
-CONFIG_PACKAGE_ca-bundle=y
-CONFIG_PACKAGE_openssl-util=y
-CONFIG_PACKAGE_kmod-sched-core=y
-CONFIG_PACKAGE_kmod-sched-cake=y
-CONFIG_PACKAGE_kmod-sched-ets=y
-CONFIG_PACKAGE_kmod-sched-flower=y
-CONFIG_PACKAGE_kmod-sched-act-police=y
-PKGS
-          } > .config
-          make defconfig
-          grep -q "^CONFIG_TARGET_DEVICE_zte_zx279133_DEVICE_${ZWRT_DEVICE}=y$" .config \
-            || { echo "device symbol not selected" >&2; grep -E '^CONFIG_TARGET_DEVICE' .config | head; exit 1; }
-          # the six packages explicitly requested must really be selected
-          for p in luci-app-prism luci-app-flowproxy dae mcfast luci-app-fwupdate fwupdate; do
-            grep -q "^CONFIG_PACKAGE_${p}=y$" .config \
-              || { echo "required package ${p} not selected" >&2; exit 1; }
-          done
-          echo "== selected extras =="
-          grep -E '^CONFIG_PACKAGE_(luci-app-prism|luci-app-flowproxy|dae|mcfast|luci-app-fwupdate|fwupdate|smartdns|luci-app-smartdns|lldpd|ttyd|tcpdump|vim|tc-full|ip-full|curl|ca-bundle)=' .config | sort
+        run: ./scripts/ci-f7005mv3-config.sh
 
       - name: Download sources
         run: make download -j"$(nproc)" || make download -j1 V=s

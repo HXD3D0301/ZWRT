@@ -1,0 +1,67 @@
+#!/bin/sh
+# Seed .config for the CI build: F7005MV3 + the package set carried over from
+# the previous Nokia XG-040G-MD build, plus the requested proxy/update tools.
+set -e
+
+DEVICE=zte_f7005mv3
+
+cat > .config <<CONF
+CONFIG_TARGET_zte=y
+CONFIG_TARGET_zte_zx279133=y
+CONFIG_TARGET_DEVICE_zte_zx279133_DEVICE_${DEVICE}=y
+CONFIG_DEVEL=y
+CONFIG_CCACHE=y
+
+# --- generic tools from the 040gmd build ---
+CONFIG_PACKAGE_smartdns=y
+CONFIG_PACKAGE_luci-app-smartdns=y
+CONFIG_PACKAGE_luci-i18n-smartdns-zh-cn=y
+CONFIG_PACKAGE_lldpd=y
+CONFIG_PACKAGE_ttyd=y
+CONFIG_PACKAGE_vim=y
+CONFIG_PACKAGE_tcpdump=y
+CONFIG_PACKAGE_tc-full=y
+CONFIG_PACKAGE_ip-full=y
+CONFIG_PACKAGE_curl=y
+CONFIG_PACKAGE_ca-bundle=y
+CONFIG_PACKAGE_openssl-util=y
+CONFIG_PACKAGE_kmod-sched-core=y
+CONFIG_PACKAGE_kmod-sched-cake=y
+CONFIG_PACKAGE_kmod-sched-ets=y
+CONFIG_PACKAGE_kmod-sched-flower=y
+CONFIG_PACKAGE_kmod-sched-act-police=y
+
+# --- requested proxy / update tools ---
+CONFIG_PACKAGE_luci-app-prism=y
+CONFIG_PACKAGE_luci-app-flowproxy=y
+CONFIG_PACKAGE_dae=y
+CONFIG_PACKAGE_mcfast=y
+CONFIG_PACKAGE_luci-app-fwupdate=y
+CONFIG_PACKAGE_fwupdate=y
+CONF
+
+make defconfig
+
+grep -q "^CONFIG_TARGET_DEVICE_zte_zx279133_DEVICE_${DEVICE}=y$" .config || {
+	echo "ERROR: device symbol not selected" >&2
+	grep -E '^CONFIG_TARGET_DEVICE' .config | head
+	exit 1
+}
+
+missing=
+for p in luci-app-prism luci-app-flowproxy dae mcfast luci-app-fwupdate fwupdate \
+         smartdns lldpd ttyd vim tcpdump tc-full ip-full curl ca-bundle; do
+	grep -q "^CONFIG_PACKAGE_${p}=y$" .config || missing="$missing $p"
+done
+
+[ -n "$missing" ] && echo "WARNING: not selected:$missing"
+
+for p in luci-app-prism luci-app-flowproxy dae mcfast luci-app-fwupdate fwupdate; do
+	grep -q "^CONFIG_PACKAGE_${p}=y$" .config || {
+		echo "ERROR: required package $p not selected" >&2
+		exit 1
+	}
+done
+
+echo "== selected extras =="
+grep -E '^CONFIG_PACKAGE_(luci-app-prism|luci-app-flowproxy|dae|mcfast|luci-app-fwupdate|fwupdate|smartdns|luci-app-smartdns|lldpd|ttyd|tcpdump|vim|tc-full|ip-full|curl|ca-bundle)=' .config | sort
