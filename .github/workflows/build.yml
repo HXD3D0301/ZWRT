@@ -1,29 +1,9 @@
-name: Build ZWRT
-run-name: Build ZWRT ${{ inputs.device }} ${{ inputs.tag }}
+name: Build ZWRT (F7005MV3)
+run-name: Build ZWRT F7005MV3 ${{ inputs.tag }}
 
 on:
   workflow_dispatch:
     inputs:
-      device:
-        description: Target profile
-        required: true
-        type: choice
-        default: zte_f7005mv3
-        options:
-          - zte_f7005mv3
-          - zte_f7015tv3
-          - zte_f7015uv3b
-          - zte_f7615uv3b
-          - zte_g7615
-          - zte_g7615av5
-          - zte_g7615v2
-          - zte_g7715v5
-          - zte_zxslc-sr1010
-          - zte_zxslc-sr1010-max
-          - star_sg350h
-          - cmdc_hx5-9salite
-          - skyworth_sk-d840n
-          - skyworth_sk-d849n-cu
       tag:
         description: Release tag (empty = artifact only)
         required: false
@@ -38,17 +18,18 @@ permissions:
   contents: write
 
 env:
+  ZWRT_DEVICE: zte_f7005mv3
   CCACHE_COMPILERCHECK: '%compiler% -dumpmachine; %compiler% -dumpversion'
   CCACHE_MAXSIZE: 5G
   CCACHE_DIR: ${{ github.workspace }}/.ccache
 
 concurrency:
-  group: zwrt-${{ inputs.device }}-${{ inputs.tag }}
+  group: zwrt-f7005mv3-${{ inputs.tag }}
   cancel-in-progress: false
 
 jobs:
   build:
-    name: Build ${{ inputs.device }}
+    name: Build F7005MV3
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     steps:
@@ -85,43 +66,74 @@ jobs:
         uses: actions/cache@v4
         with:
           path: dl
-          key: zwrt-dl-${{ inputs.device }}-${{ hashFiles('feeds.conf.default') }}
+          key: zwrt-dl-${{ env.ZWRT_DEVICE }}-${{ hashFiles('feeds.conf.default') }}
           restore-keys: |
-            zwrt-dl-${{ inputs.device }}-
+            zwrt-dl-${{ env.ZWRT_DEVICE }}-
             zwrt-dl-
 
       - name: Restore compiler cache
         uses: actions/cache/restore@v4
         with:
           path: .ccache
-          key: zwrt-ccache-${{ inputs.device }}-${{ hashFiles('feeds.conf.default') }}-${{ github.run_number }}
+          key: zwrt-ccache-${{ env.ZWRT_DEVICE }}-${{ hashFiles('feeds.conf.default') }}-${{ github.run_number }}
           restore-keys: |
-            zwrt-ccache-${{ inputs.device }}-${{ hashFiles('feeds.conf.default') }}-
-            zwrt-ccache-${{ inputs.device }}-
+            zwrt-ccache-${{ env.ZWRT_DEVICE }}-${{ hashFiles('feeds.conf.default') }}-
+            zwrt-ccache-${{ env.ZWRT_DEVICE }}-
 
       - name: Install feeds
         run: |
           ./scripts/feeds update -a
           ./scripts/feeds install -a
 
-      - name: Configure ${{ inputs.device }}
+      - name: Configure F7005MV3
         run: |
           {
             echo "CONFIG_TARGET_zte=y"
             echo "CONFIG_TARGET_zte_zx279133=y"
-            echo "CONFIG_TARGET_DEVICE_zte_zx279133_DEVICE_${{ inputs.device }}=y"
+            echo "CONFIG_TARGET_DEVICE_zte_zx279133_DEVICE_${ZWRT_DEVICE}=y"
             echo "CONFIG_DEVEL=y"
             echo "CONFIG_CCACHE=y"
+            cat <<'PKGS'
+CONFIG_PACKAGE_luci-app-prism=y
+CONFIG_PACKAGE_luci-app-flowproxy=y
+CONFIG_PACKAGE_dae=y
+CONFIG_PACKAGE_mcfast=y
+CONFIG_PACKAGE_luci-app-fwupdate=y
+CONFIG_PACKAGE_fwupdate=y
+CONFIG_PACKAGE_smartdns=y
+CONFIG_PACKAGE_luci-app-smartdns=y
+CONFIG_PACKAGE_luci-i18n-smartdns-zh-cn=y
+CONFIG_PACKAGE_lldpd=y
+CONFIG_PACKAGE_ttyd=y
+CONFIG_PACKAGE_vim=y
+CONFIG_PACKAGE_tcpdump=y
+CONFIG_PACKAGE_tc-full=y
+CONFIG_PACKAGE_ip-full=y
+CONFIG_PACKAGE_curl=y
+CONFIG_PACKAGE_ca-bundle=y
+CONFIG_PACKAGE_openssl-util=y
+CONFIG_PACKAGE_kmod-sched-core=y
+CONFIG_PACKAGE_kmod-sched-cake=y
+CONFIG_PACKAGE_kmod-sched-ets=y
+CONFIG_PACKAGE_kmod-sched-flower=y
+CONFIG_PACKAGE_kmod-sched-act-police=y
+PKGS
           } > .config
           make defconfig
-          grep -qE "^CONFIG_TARGET_DEVICE_zte_zx279133_DEVICE_${{ inputs.device }}=y$" .config \
+          grep -q "^CONFIG_TARGET_DEVICE_zte_zx279133_DEVICE_${ZWRT_DEVICE}=y$" .config \
             || { echo "device symbol not selected" >&2; grep -E '^CONFIG_TARGET_DEVICE' .config | head; exit 1; }
-          grep -E '^CONFIG_TARGET_(DEVICE|PROFILE|MULTI)' .config | head -5
+          # the six packages explicitly requested must really be selected
+          for p in luci-app-prism luci-app-flowproxy dae mcfast luci-app-fwupdate fwupdate; do
+            grep -q "^CONFIG_PACKAGE_${p}=y$" .config \
+              || { echo "required package ${p} not selected" >&2; exit 1; }
+          done
+          echo "== selected extras =="
+          grep -E '^CONFIG_PACKAGE_(luci-app-prism|luci-app-flowproxy|dae|mcfast|luci-app-fwupdate|fwupdate|smartdns|luci-app-smartdns|lldpd|ttyd|tcpdump|vim|tc-full|ip-full|curl|ca-bundle)=' .config | sort
 
       - name: Download sources
         run: make download -j"$(nproc)" || make download -j1 V=s
 
-      - name: Build ${{ inputs.device }}
+      - name: Build F7005MV3
         run: |
           [ -x staging_dir/host/bin/ccache ] && staging_dir/host/bin/ccache -z || true
           make -j"$(nproc)" || make -j1 V=s
@@ -131,7 +143,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: .ccache
-          key: zwrt-ccache-${{ inputs.device }}-${{ hashFiles('feeds.conf.default') }}-${{ github.run_number }}
+          key: zwrt-ccache-${{ env.ZWRT_DEVICE }}-${{ hashFiles('feeds.conf.default') }}-${{ github.run_number }}
 
       - name: Show compiler cache statistics
         if: always()
@@ -140,7 +152,7 @@ jobs:
 
       - name: Collect firmware
         run: |
-          out=release/${{ inputs.device }}
+          out="release/${ZWRT_DEVICE}"
           mkdir -p "$out"
           src=bin/targets/zte/zx279133
           find "$src" -maxdepth 1 -type f \
@@ -153,8 +165,8 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: zwrt-${{ inputs.device }}
-          path: release/${{ inputs.device }}/*
+          name: zwrt-${ZWRT_DEVICE}
+          path: release/${{ env.ZWRT_DEVICE }}/*
           if-no-files-found: error
           retention-days: 14
 
@@ -163,14 +175,13 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.tag }}
-          name: ZWRT ${{ inputs.device }} ${{ inputs.tag }}
+          name: ZWRT F7005MV3 ${{ inputs.tag }}
           prerelease: ${{ inputs.prerelease }}
-          files: release/${{ inputs.device }}/*
+          files: release/${{ env.ZWRT_DEVICE }}/*
           body: |
-            ZWRT firmware build for `${{ inputs.device }}`.
+            ZWRT firmware build for `zte_f7005mv3`.
 
             - commit: ${{ github.sha }}
-            - workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+            - run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
-            Flash instructions: see `docs/` in the repository. Back up the
-            vendor read-only/calibration partitions before flashing.
+            Back up the vendor read-only/calibration partitions before flashing.
